@@ -523,4 +523,122 @@ markers decide whether the result ends with one, so
           (Maybe.Just
             (if (and ends (not (Array.empty? &out)))
               (String.concat &[(String.join "\n" &out) @"\n"])
-              (String.join "\n" &out))))))))
+              (String.join "\n" &out)))))))
+
+  (deftype (Merge a)
+    (Merged [a])
+    (Conflict [a a a]))
+
+  (defmodule Merge
+    (defn = [a b]
+      (match-ref a
+        (Merged x) (match-ref b (Merged y) (= x y) _ false)
+        (Conflict o1 b1 t1)
+          (match-ref b
+            (Conflict o2 b2 t2) (and (= o1 o2) (= b1 b2) (= t1 t2))
+            _ false)))
+    (implements = Diff.Merge.=))
+
+  ; the index in `new` of each element of `old`, or -1, then the length of `new`
+  (defn- places [old new]
+    (let-do [d (diff old new)
+             res (Array.replicate (inc (Array.length old)) &-1)
+             i 0
+             j 0
+             o 0
+             n 0]
+      (for [h 0 (Array.length &d)]
+        (match-ref (Array.unsafe-nth &d h)
+          (Eq xs)
+            (for [_ 0 (Array.length xs)]
+              (do
+                ; like git, moves added or removed runs down past equal elements
+                (unless-do (= (Array.unsafe-nth old o) (Array.unsafe-nth new n))
+                  (set! o i)
+                  (set! n j))
+                (Array.aset! &res o n)
+                (set! i (inc i))
+                (set! j (inc j))
+                (set! o (inc o))
+                (set! n (inc n))))
+          (Insertion xs) (set! j (+ j (Array.length xs)))
+          (Deletion xs) (set! i (+ i (Array.length xs)))))
+      (Array.aset! &res (Array.length old) (Array.length new))
+      res))
+
+  (doc merge
+    "Merges the changes from `base` to `ours` with those from `base` to `theirs`.
+Returns an array of `(Merge.Merged xs)`, a run to take as it is, and
+`(Merge.Conflict ours base theirs)`, the three versions of a range that the
+sides changed differently. Changes that touch each other belong to one range.")
+  (defn merge [base ours theirs]
+    (let-do [a (places base ours)
+             b (places base theirs)
+             i 0
+             j 0
+             k 0
+             run []
+             res []]
+      (for [i2 0 (Array.length &a)]
+        (let [j2 @(Array.unsafe-nth &a i2)
+              k2 @(Array.unsafe-nth &b i2)]
+          ; both sides have this element, so it ends the range before it
+          (when-do (and (>= j2 0) (>= k2 0))
+            (let [was (Array.slice base i i2)
+                  x (Array.slice ours j j2)
+                  y (Array.slice theirs k k2)]
+              (cond
+                (or (= &x &y) (= &y &was)) (push-all! &run &x)
+                (= &x &was) (push-all! &run &y)
+                (do
+                  (push-hunk! &res Merge.Merged @&run)
+                  (set! run [])
+                  (Array.push-back! &res (Merge.Conflict x was y)))))
+            (when (< i2 (Array.length base))
+              (Array.push-back! &run @(Array.unsafe-nth base i2)))
+            (set! i (inc i2))
+            (set! j (inc j2))
+            (set! k (inc k2)))))
+      (push-hunk! &res Merge.Merged run)
+      res))
+
+  ; the lines of a text, each with its newline
+  (defn- text-lines [s]
+    (let [parts (String.split-by s &[\newline])
+          end @(Array.unsafe-last &parts)
+          lines (Array.copy-map &(fn [l] (String.append l "\n"))
+                                &(Array.prefix &parts
+                                               (dec (Array.length &parts))))]
+      (if (String.empty? &end) lines (Array.push-back lines end))))
+
+  (defn- push-side! [out marker xs]
+    (do
+      (Array.push-back! out @marker)
+      (push-all! out xs)
+      (unless (or (Array.empty? xs)
+                  (let [x (Array.unsafe-last xs)]
+                    (= "\n" &(byte-suffix x (dec (String.length x))))))
+        (Array.push-back! out @"\n"))))
+
+  (doc merge-text
+    "Merges two edited versions of the text `base` line by line. Returns a
+`Success` with the merged text or, if there are conflicts, an `Error` with the
+text in which each stands between the markers of `git merge-file --diff3`.
+Their labels are always `ours`, `base` and `theirs`; use `merge` for others.")
+  (defn merge-text [base ours theirs]
+    (let-do [m (merge &(text-lines base) &(text-lines ours) &(text-lines theirs))
+             clean true
+             out (the (Array String) [])]
+      (for [i 0 (Array.length &m)]
+        (match-ref (Array.unsafe-nth &m i)
+          (Merge.Merged xs) (push-all! &out xs)
+          (Merge.Conflict o b t)
+            (do
+              (set! clean false)
+              (push-side! &out "<<<<<<< ours\n" o)
+              (push-side! &out "||||||| base\n" b)
+              (push-side! &out "=======\n" t)
+              (Array.push-back! &out @">>>>>>> theirs\n"))))
+      (if clean
+        (Result.Success (String.concat &out))
+        (Result.Error (String.concat &out))))))
