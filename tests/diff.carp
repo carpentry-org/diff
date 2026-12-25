@@ -750,4 +750,50 @@ B"])))) "patch round-trips a diff of a latin-1 document")
               &(unified-with-context
                 &(line-diff "a\nb\nc\nd\ne" "a\nX\nb\nc\ne\nY")
                 0))
-      "patch round-trips unified-with-context 0")))
+      "patch round-trips unified-with-context 0")
+    (assert-equal test
+      &(Result.Success @"A\nb\nc\nd\nE\n")
+      &(merge-text "a\nb\nc\nd\ne\n" "A\nb\nc\nd\ne\n" "a\nb\nc\nd\nE\n")
+      "merge-text takes changes in different places from both sides")
+    (assert-equal test
+      &(Result.Success @"n\na\nb\nC\nC\nd\nE\nf\ng\n")
+      &(merge-text "a\nb\nc\nd\ne\nf\n"
+                   "n\na\nb\nc\nd\nE\nf\n"
+                   "a\nb\nC\nC\nd\ne\nf\ng\n")
+      "merge-text finds the changes behind added lines")
+    (assert-equal test
+      &(Result.Success @"a\nB\nc\n")
+      &(merge-text "a\nb\nc\n" "a\nB\nc\n" "a\nB\nc\n")
+      "merge-text takes a change that both sides made once")
+    (assert-equal test
+      &(Result.Success @"")
+      &(merge-text "a\nb\n" "a\nb\n" "")
+      "merge-text gives the other side if one is unchanged")
+    (assert-equal test
+      &(Result.Error
+        @"<<<<<<< ours\nA\nb\n||||||| base\na\nb\n=======\na\nB\n>>>>>>> theirs\nc\n")
+      &(merge-text "a\nb\nc\n" "A\nb\nc\n" "a\nB\nc\n")
+      "merge-text reports changes that touch as a conflict")
+    (assert-equal test
+      &(Result.Error
+        @"<<<<<<< ours\nx\n||||||| base\n=======\ny\n>>>>>>> theirs\n")
+      &(merge-text "" "x" "y")
+      "merge-text puts each marker on a line of its own")
+    (assert-equal test
+      &(Result.Error
+        @"<<<<<<< ours\nλa\n||||||| base\nλ\n=======\nλb\n>>>>>>> theirs\n")
+      &(merge-text "λ\n" "λa\n" "λb\n")
+      "merge-text adds no line to a conflict with multi-byte characters")
+    (assert-equal test
+      &(Result.Error
+        @"\n<<<<<<< ours\nn\n\nb\n||||||| base\nb\n=======\nt\n>>>>>>> theirs\n")
+      &(merge-text "\nb\n" "\nn\n\nb\n" "\nt\n")
+      "merge-text reads a block added at a blank line as added below it")
+    (assert-equal test
+      &[(Merge.Merged [1]) (Merge.Conflict [9] [2] [8]) (Merge.Merged [3 4 6])]
+      &(merge &[1 2 3 4 5] &[1 9 3 4 5] &[1 8 3 4 6])
+      "merge returns merged runs and conflicts")
+    (assert-equal test
+      &[(Merge.Merged [1]) (Merge.Conflict [8] [2] [9]) (Merge.Merged [3 4 6])]
+      &(merge &[1 2 3 4 5] &[1 8 3 4 6] &[1 9 3 4 5])
+      "merge gives the same result with the sides swapped")))
