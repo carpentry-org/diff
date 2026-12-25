@@ -539,7 +539,7 @@ markers decide whether the result ends with one, so
             _ false)))
     (implements = Diff.Merge.=))
 
-  ; the place in `new` of each element of `old`, or -1, and last that of its end
+  ; the index in `new` of each element of `old`, or -1, then the length of `new`
   (defn- places [old new]
     (let-do [d (diff old new)
              res (Array.replicate (inc (Array.length old)) &-1)
@@ -552,7 +552,7 @@ markers decide whether the result ends with one, so
           (Eq xs)
             (for [_ 0 (Array.length xs)]
               (do
-                ; moves an added or removed run down past equal elements, as git does
+                ; like git, moves added or removed runs down past equal elements
                 (unless-do (= (Array.unsafe-nth old o) (Array.unsafe-nth new n))
                   (set! o i)
                   (set! n j))
@@ -582,6 +582,7 @@ sides changed differently. Changes that touch each other belong to one range.")
       (for [i2 0 (Array.length &a)]
         (let [j2 @(Array.unsafe-nth &a i2)
               k2 @(Array.unsafe-nth &b i2)]
+          ; both sides have this element, so it ends the range before it
           (when-do (and (>= j2 0) (>= k2 0))
             (let [was (Array.slice base i i2)
                   x (Array.slice ours j j2)

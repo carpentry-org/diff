@@ -796,4 +796,11 @@ B"])))) "patch round-trips a diff of a latin-1 document")
     (assert-equal test
       &[(Merge.Merged [1]) (Merge.Conflict [8] [2] [9]) (Merge.Merged [3 4 6])]
       &(merge &[1 2 3 4 5] &[1 8 3 4 6] &[1 9 3 4 5])
-      "merge gives the same result with the sides swapped")))
+      "merge gives the same result with the sides swapped")
+    (assert-false test
+      (or
+        (= &(Merge.Merged [1]) &(Merge.Merged [2]))
+        (= &(Merge.Merged [1]) &(Merge.Conflict [1] [2] [3]))
+        (= &(Merge.Conflict [1] [2] [3]) &(Merge.Merged [1]))
+        (= &(Merge.Conflict [1] [2] [3]) &(Merge.Conflict [1] [2] [4])))
+      "merged runs and conflicts are only equal if all their versions are")))
