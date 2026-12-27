@@ -815,6 +815,13 @@ B"])))) "patch round-trips a diff of a latin-1 document")
       &(merge-text "\nb\n" "\nn\n\nb\n" "\nt\n")
       "merge-text reads a block added at a blank line as added below it")
     (assert-equal test
+      &(Result.Error
+        @"<<<<<<< ours\nA\n||||||| base\na\n=======\nB\n>>>>>>> theirs\nb\n\n<<<<<<< ours\nc\n\nn\n||||||| base\nc\n\n=======\n>>>>>>> theirs\nd\ne\n")
+      &(merge-text "a\nb\n\nc\n\nd\ne\n"
+                   "A\nb\n\nc\n\nn\nd\ne\n"
+                   "B\nb\n\nd\ne\n")
+      "merge-text reads a block removed at a blank line as removed below it")
+    (assert-equal test
       &[(Merge.Merged [1]) (Merge.Conflict [9] [2] [8]) (Merge.Merged [3 4 6])]
       &(merge &[1 2 3 4 5] &[1 9 3 4 5] &[1 8 3 4 6])
       "merge returns merged runs and conflicts")
