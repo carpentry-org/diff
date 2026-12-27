@@ -69,6 +69,31 @@
       &[(Insertion [1]) (Eq [1 2]) (Deletion [2]) (Eq [1])]
       &(diff &[1 2 2 1] &[1 1 2 1])
       "repeats around a deletion keep the earliest longest run")
+    (assert-equal test
+      &[(Deletion [0])
+        (Eq [0 1])
+        (Insertion [2])
+        (Eq [1])
+        (Insertion [2])
+        (Eq [0 0])
+        (Insertion [0])
+        (Deletion [1])]
+      &(diff &[0 0 1 1 0 0 1] &[0 1 2 1 2 0 0 0])
+      "of equally long runs, the first in new and there the first in old is taken")
+    (assert-equal test
+      &[(Insertion [0 0 1]) (Eq [0 0 0]) (Insertion [0])]
+      &(diff &[0 0 0] &[0 0 1 0 0 0 0])
+      "a run that covers all of old is found behind a shorter one")
+    (assert-equal test
+      &[(Deletion [0]) (Eq [1]) (Insertion [1 0]) (Eq [1 2 0])]
+      &(diff &[0 1 1 2 0] &[1 1 0 1 2 0])
+      "a run before the longest one ends where that begins")
+    (assert-equal test
+      15000
+      (Array.length
+        &(line-diff &(String.repeat 5000 "a\n\n")
+                    &(String.repeat 5000 "  a\n\n")))
+      "line-diff is fast if only the blank lines of a text stay as they are")
 
     (assert-equal test
       &[1 2 3]
