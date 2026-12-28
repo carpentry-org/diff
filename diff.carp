@@ -33,43 +33,61 @@
           (if (< @(Array.unsafe-nth xs mid) x) (set! lo (inc mid)) (set! hi mid))))
       lo))
 
-  ; diffs old[olo, ohi) against new[nlo, nhi) into `res`; `diag` holds the
-  ; length of the run ending at the last match seen on each diagonal
-  (defn- diff-range [old new oid nid occ diag res olo ohi nlo nhi]
-    (let-do [m (Array.length nid)
-             sso 0
-             ssn 0
-             sl 0]
-      (for [inew nlo nhi]
-        (let [id @(Array.unsafe-nth nid inew)]
-          (when (>= id 0)
-            (let-do [ol (Array.unsafe-nth occ id)
-                     prev-id (if (> inew nlo)
-                       @(Array.unsafe-nth nid (dec inew))
-                       -1)
+  ; the last place in new[lo, hi) with the element that is rarest in `old`
+  (defn- rarest [nid occ lo hi]
+    (let-do [least Int.MAX
+             res lo]
+      (for [i lo hi]
+        (let [n (Array.length (Array.unsafe-nth occ @(Array.unsafe-nth nid i)))]
+          (when-do (<= n least) (set! least n) (set! res i))))
+      res))
+
+  ; how many of `n` elements agree from old[i] and new[j] on, in steps of `by`
+  (defn- agreeing [oid nid i j by n]
+    (let-do [k 0]
+      (while (and (< k n)
+                  (= (Array.unsafe-nth oid (+ i (* by k)))
+                     (Array.unsafe-nth nid (+ j (* by k)))))
+        (set! k (inc k)))
+      k))
+
+  ; diffs old[olo, ohi) against new[nlo, nhi) into `res`; `most` is at least the
+  ; length of the longest run they share
+  (defn- diff-range [old new oid nid occ res olo ohi nlo nhi most]
+    (do
+      (while-do (> most 0)
+        (let-do [sso olo
+                 ssn nlo
+                 sl 0
+                 lo nlo]
+          ; a run longer than `sl` covers one of any `sl + 1` places in a row
+          (while-do (and (< sl most) (< (+ lo sl) nhi))
+            (let-do [inew (rarest nid occ lo (+ lo (inc sl)))
+                     ol (Array.unsafe-nth occ @(Array.unsafe-nth nid inew))
                      end (lower-bound ol ohi)]
               (for [k (lower-bound ol olo) end]
                 (let-do [p @(Array.unsafe-nth ol k)
-                         d (+ (- p inew) m)
-                         v (if (and (> p olo)
-                                    (= @(Array.unsafe-nth oid (dec p)) prev-id))
-                           (inc @(Array.unsafe-nth diag d))
-                           1)]
-                  (Array.aset! diag d v)
-                  (when-do (> v sl)
-                    (set! sl v)
-                    (set! sso (inc (- p v)))
-                    (set! ssn (inc (- inew v))))))))))
-      (if (= sl 0)
-        (do
-          (when (< nlo nhi)
-            (Array.push-back! res (Insertion (Array.slice new nlo nhi))))
-          (when (< olo ohi)
-            (Array.push-back! res (Deletion (Array.slice old olo ohi)))))
-        (do
-          (diff-range old new oid nid occ diag res olo sso nlo ssn)
-          (Array.push-back! res (Eq (Array.slice new ssn (+ ssn sl))))
-          (diff-range old new oid nid occ diag res (+ sso sl) ohi (+ ssn sl) nhi)))))
+                         back (min (- p olo) (- inew nlo))
+                         on (min (- ohi p) (- nhi inew))]
+                  (when (>= (+ back on) sl)
+                    (let [b (agreeing oid nid (dec p) (dec inew) -1 back)
+                          v (+ b (agreeing oid nid p inew 1 on))]
+                      (when-do (or (> v sl) (and (= v sl) (< (- inew b) ssn)))
+                        (set! sl v)
+                        (set! sso (- p b))
+                        (set! ssn (- inew b)))))
+                  (when (and (= sl most) (= ssn lo)) (break))))
+              (set! lo (inc inew))))
+          (when-do (> sl 0)
+            (diff-range old new oid nid occ res olo sso nlo ssn (dec sl))
+            (Array.push-back! res (Eq (Array.slice new ssn (+ ssn sl))))
+            (set! olo (+ sso sl))
+            (set! nlo (+ ssn sl)))
+          (set! most sl)))
+      (when (< nlo nhi)
+        (Array.push-back! res (Insertion (Array.slice new nlo nhi))))
+      (when (< olo ohi)
+        (Array.push-back! res (Deletion (Array.slice old olo ohi))))))
 
   (doc diff
     "Computes the diff between two arrays, returning a sequence of Eq, Insertion, and Deletion hunks.")
@@ -78,7 +96,6 @@
              oid []
              nid []
              occ []
-             diag (Array.replicate (+ (Array.length old) (Array.length new)) &0)
              res []]
       (for [i 0 (Array.length old)]
         (let-do [e (Array.unsafe-nth old i)
@@ -88,21 +105,23 @@
             (Array.push-back! &occ []))
           (Array.push-back! &oid id)
           (Array.push-back! (Array.unsafe-nth &occ id) i)))
+      ; what only `new` has gets the last id
+      (Array.push-back! &occ [])
       (for [i 0 (Array.length new)]
         (Array.push-back! &nid
                           (Map.get-with-default &ids
                                                 (Array.unsafe-nth new i)
-                                                &-1)))
+                                                &(dec (Array.length &occ)))))
       (diff-range old
                   new
                   &oid
                   &nid
                   &occ
-                  &diag
                   &res
                   0
                   (Array.length old)
                   0
+                  (Array.length new)
                   (Array.length new))
       res))
 
